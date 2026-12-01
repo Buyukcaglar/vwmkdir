@@ -1,0 +1,11 @@
+cmake_minimum_required(VERSION 3.5)
+if(NOT DEFINED CMAKE_TOOLCHAIN_FILE)
+  set(CMAKE_TOOLCHAIN_FILE "$ENV{VITASDK}/share/vita.toolchain.cmake" CACHE PATH "toolchain file")
+endif()
+project(vwmkdir C)
+include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
+set(CMAKE_C_FLAGS "${CMAKE_C_FLAGS} -Wl,-q -Wall -Werror -std=gnu11 -O2 -nostdlib -fno-optimize-sibling-calls")
+add_executable(vwmkdir main.c)
+target_link_libraries(vwmkdir taihenForKernel_stub taihenModuleUtils_stub SceSysclibForDriver_stub SceSysmemForDriver_stub
+  SceThreadmgrForDriver_stub SceIofilemgrForDriver_stub gcc)
+vita_create_self(vwmkdir.skprx vwmkdir CONFIG exports.yml UNSAFE)
