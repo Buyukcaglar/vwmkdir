@@ -9,7 +9,7 @@ include("$ENV{VITASDK}/share/vita.cmake" REQUIRED)
 # reconfigure always picks up the current commit and dirty state.
 execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} rev-parse --short=12 HEAD
                 OUTPUT_VARIABLE VWMKDIR_GIT OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
-execute_process(COMMAND git -C ${CMAKE_CURRENT_SOURCE_DIR} status --porcelain --untracked-files=no
+execute_process(COMMAND git -c core.autocrlf=input -C ${CMAKE_CURRENT_SOURCE_DIR} status --porcelain --untracked-files=no
                 OUTPUT_VARIABLE VWMKDIR_STATUS ERROR_QUIET)
 if(NOT VWMKDIR_GIT)
   set(VWMKDIR_GIT "unknown")

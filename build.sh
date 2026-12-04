@@ -11,7 +11,7 @@ cmake "$HERE" > cmake.log
 make > make.log 2>&1 || { cat make.log; exit 1; }
 test -s vwmkdir.skprx
 commit=$(git -C "$HERE" rev-parse HEAD 2>/dev/null || echo unknown)
-dirty=$(git -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null | grep -q . && echo true || echo false)
+dirty=$(git -c core.autocrlf=input -C "$HERE" status --porcelain --untracked-files=no 2>/dev/null | grep -q . && echo true || echo false)
 {
   echo "{"
   echo "  \"component\": \"vwmkdir\","
