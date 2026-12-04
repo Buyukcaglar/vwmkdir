@@ -23,6 +23,7 @@ VPK installs and the [vwagent](https://github.com/Buyukcaglar/vwagent) remote te
 - [The problem](#the-problem)
 - [How the patch works](#how-the-patch-works)
 - [Safety checks](#safety-checks)
+- [Counters and build identity](#counters-and-build-identity)
 - [Requirements](#requirements)
 - [Install](#install)
 - [Check that it is active](#check-that-it-is-active)
@@ -86,18 +87,27 @@ sector = fs+0xC + u16(fs+0x10) + (cluster - 2) * sectors_per_cluster(fs+0xC0) + 
 ## How the patch works
 
 vwmkdir hooks the unit writer `sub_14700` with taiHEN and only acts on calls that come from the mkdir
-loop, which it recognises by the return address (`+0x8A19`):
+loop, which it recognises by the return address (`+0x8A19`). The decision logic lives in
+`vwmkdir_core.c`, which is shared by the plugin and the host tests in `tests/`:
 
-- **idx 1, first call of the loop:** if the file system is exFAT with 512-byte sectors, the unit size is
-  a whole number of sectors, the cluster holds at least 3 units, and the buffer the loop passed is
-  **all zeros**, vwmkdir writes units 1 … n-1 in one `sub_1315C` call (two for clusters over 64 KiB) from
-  its own 64 KiB zero buffer. It then records the thread, file system and cluster in one of 8 slots.
+- **idx 1, first call of the loop:** if the file system is exFAT with 512-byte sectors, 512-byte
+  units and **64 KiB clusters** (the only geometry with device evidence, see below), and the buffer
+  the loop passed is **all zeros**, vwmkdir writes units 1 … 127 in one `sub_1315C` call from its own
+  64 KiB zero buffer. It then records the thread, file system and cluster in one of 8 slots.
 - **idx 2 … n-1 from the same thread, file system and cluster:** those sectors are already written, so
-  the call returns success without writing. The slot is freed after the last unit.
-- **Anything else** (other callers, other file systems, other sector sizes, a non-zero buffer, all
-  slots busy): the original function runs unchanged.
+  the call returns success without writing. If the loop's buffer is no longer all zeros (never seen
+  on 3.74, checked anyway), the original function runs for that unit, so the card still ends up with
+  exactly the bytes the original loop writes. The slot is freed after the last unit.
+- **Anything else** (other callers, other file systems, other sector, unit or cluster sizes, a
+  non-zero buffer, all 8 slots busy, an out-of-order call): the original function runs unchanged.
 - **A write error** is returned to the loop exactly as the original would, and the loop stops as it
-  originally does.
+  originally does. The slot is released, so the next mkdir is unaffected.
+- A thread runs one mkdir loop at a time, so a slot still owned by a thread that starts a new loop
+  is stale and is released (counted as `stale_slots`; not expected on 3.74).
+
+Other geometries (4–256 KiB clusters, 1–4 KiB units) are address/data equivalent in the host tests
+(`VWM_GEOM_WIDE`), but they have never run on a console, so the plugin is built with the strict
+policy and leaves them to the original code.
 
 The result is identical on the card: the same sectors receive the same zeros, in one 1-sector write
 plus one 127-sector write instead of 128 one-sector writes.
@@ -114,9 +124,10 @@ The plugin installs its hook only when everything matches the analysed build:
    and the sector writer's prologue;
 3. the 64 KiB zero buffer could be allocated.
 
-It writes the outcome to `ux0:data/vwbench/vwmkdir_status.bin` (16 bytes, little-endian: magic
-`VWMK`, step, two values). The file is only written if the folder `ux0:data/vwbench` exists (it does
-when the VitaWorks VW Bench app has been run); create the folder first if you want the status.
+It writes the outcome to `ux0:data/vwbench/vwmkdir_status.bin` once at boot (16 bytes,
+little-endian: magic `VWMK`, step, two values). The file is only written if the folder
+`ux0:data/vwbench` exists (it does when the VitaWorks VW Bench app has been run); create the folder
+first if you want the status. The same step is also returned by `vwMkdirGetStats()` (below).
 
 | Step | Meaning |
 |---|---|
@@ -130,11 +141,35 @@ when the VitaWorks VW Bench app has been run); create the folder first if you wa
 
 In every case except 7 the driver runs completely unchanged.
 
+## Counters and build identity
+
+The plugin exports `vwMkdirGetStats(VwMkdirStats *out, SceSize size)` to user programs (syscall
+library `vwmkdir` NID `0xA6C4039A`, function NID `0xB59387F9`) and `ksceVwMkdirGetStats` to kernel
+modules (library `vwmkdirForKernel` NID `0x57C4C1D1`, function NID `0x09D0A879`). `include/vwmkdir_stats.h` documents the structure; the build
+produces stub libraries in `build/stubs/`. It returns the install step, the SceExfatfs NID, the
+geometry policy, the source commit and dirty flag the module was built from, and these counters:
+
+| Counter | Meaning |
+|---|---|
+| `coalesced` | mkdir loops whose units 1…127 were written with one command |
+| `skipped` | loop calls answered without writing (126 per coalesced mkdir) |
+| `skip_rewrites` | loop calls whose buffer was not zero, sent to the original |
+| `fb_geometry`, `fb_nonzero`, `fb_slots`, `fb_unmatched` | loop calls that ran the original, by reason |
+| `write_errors`, `last_error` | batched writes that failed, and the last error code |
+| `stale_slots`, `slots_hwm` | slots released as stale; most slots in use at once |
+
+Counters start at module start, are never reset (subtract two snapshots, unsigned 32-bit) and are
+updated with atomic adds, so no update is lost. A snapshot taken while no mkdir is running is exact;
+during mkdirs the fields may come from slightly different instants. Reading them never touches the
+file system.
+
 ## Requirements
 
-- PS Vita or PS TV on firmware **3.74** with HENkaku Ensō and taiHEN.
-- Any exFAT-formatted storage. The gain is proportional to the cluster size: 64 KiB clusters gain the
-  most; with 32 KiB clusters the stock driver issues 64 writes per folder instead of 128.
+- PS Vita on firmware **3.74** with HENkaku Ensō and taiHEN. Only a PS Vita with an SD2Vita has been
+  tested; PS TV and other firmware are untested.
+- exFAT storage with **64 KiB clusters** (the exFAT default for large cards). Other cluster sizes are
+  left to the stock driver: the plugin installs, but those mkdirs run unchanged
+  (`fb_geometry` counts them).
 
 ## Install
 
@@ -169,7 +204,8 @@ Remove the `ur0:tai/vwmkdir.skprx` line from `ur0:tai/config.txt` and reboot.
 Requires [VitaSDK](https://vitasdk.org/) (Linux or WSL), with its taiHEN stubs.
 
 ```sh
-./build.sh            # -> build/vwmkdir.skprx
+./build.sh            # fresh build -> build/vwmkdir.skprx, build/stubs/, build/build-manifest.json
+tests/run.sh          # host equivalence tests: plain, ASan+UBSan, TSan
 ```
 
 or by hand: `mkdir build && cd build && cmake .. && make`.
@@ -190,7 +226,15 @@ The analysis and tools are in the [VitaWorks](https://github.com/Buyukcaglar/Vit
    and a 4 KiB file that read back intact, and was removed cleanly.
 4. **Real workloads.** VitaShell VPK installs with 361 and 13 folders, every installed file compared
    byte-for-byte with the package.
-5. **Daily use.** Loaded at every boot on the test console since 2026-12-01.
+5. **Host equivalence tests** (`tests/run.sh`, since 1.1). A mock of the 3.74 fs structure, sector
+   writer and `write_unit` (as disassembled) runs the mkdir loop with and without the hook and
+   compares the final image byte for byte and the loop result: 13 geometries under both policies,
+   non-zero buffers at idx 1 and later, non-matching thread/fs/cluster/idx calls, stale slots, slot
+   exhaustion with 10 interleaved loops, an injected error on each batched write (fail-before-write
+   devices give identical images and the same error; a half-written failing command only changes
+   sectors inside the new cluster), and 12 threads running 720 loops concurrently with and without
+   injected errors, under ASan/UBSan and TSan.
+6. **Daily use.** Loaded at every boot on the test console since 2026-12-01.
 
 ## Risks
 
@@ -198,8 +242,9 @@ This plugin changes how the console's file system driver writes to your memory c
 verified as described above on one console and one card, but:
 
 - a bug in a kernel plugin that writes to storage can corrupt the file system;
-- it has only been tested on firmware 3.74 with exFAT, 512-byte sectors and 64 KiB clusters (it
-  refuses other firmware, and falls back to the original code for other sector sizes);
+- it has only been tested on firmware 3.74 with exFAT, 512-byte sectors and 64 KiB clusters, on one
+  SanDisk 1 TB card (it refuses other firmware, and falls back to the original code for every other
+  geometry);
 - **back up anything you cannot lose before installing it.**
 
 The software is provided without warranty (see the license).

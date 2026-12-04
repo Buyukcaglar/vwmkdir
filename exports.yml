@@ -2,7 +2,16 @@ vwmkdir:
   attributes: 0
   version:
     major: 1
-    minor: 0
+    minor: 1
   main:
     start: module_start
     stop: module_stop
+  modules:
+    vwmkdir:
+      syscall: true
+      functions:
+        - vwMkdirGetStats
+    vwmkdirForKernel:
+      syscall: false
+      functions:
+        - ksceVwMkdirGetStats

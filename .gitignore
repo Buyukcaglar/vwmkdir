@@ -1,4 +1,5 @@
 build/
+build-host/
 *.skprx
 *.velf
 *.self
