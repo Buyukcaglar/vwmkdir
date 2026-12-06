@@ -1,7 +1,7 @@
 /*
  * Host equivalence tests for vwmkdir_core (build/run: tests/run.sh).
  *
- * A mock SceExfatfs: an fs structure with the 3.74 field offsets, a sector image, the sector writer
+ * A mock SceExfatfs: an fs structure with the 3.65 field offsets, a sector image, the sector writer
  * sub_1315C (with fault injection) and write_unit exactly as disassembled (+0x14700). Every case runs
  * the mkdir zero-fill loop twice from the same starting image, once calling the original write_unit
  * and once through the hook (vwm_loop_call, then the original on VWM_PASS), and compares the final
@@ -85,7 +85,7 @@ static int mkdir_loop(int hooked, uint32_t thid, uint32_t cluster, MockFs *fs, u
   uint32_t cluster_bytes = R32(fs, VWM_FS_SPC) * R32(fs, VWM_FS_BPS);
   uint32_t n = cluster_bytes / unit;
   for (uint32_t idx = 1; idx < n; idx++) {
-    if (stop_after && idx > stop_after) return 1;  /* loop abandoned (not something 3.74 does) */
+    if (stop_after && idx > stop_after) return 1;  /* loop abandoned (not something 3.65 does) */
     if (mutate_at && idx == mutate_at) buf[unit / 2] = 0x5A;
     int r = hooked ? hooked_write_unit(thid, cluster, idx, fs, buf) : orig_write_unit(cluster, idx, fs, buf);
     if (r) return r;

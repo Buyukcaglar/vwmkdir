@@ -1,6 +1,6 @@
 # vwmkdir: faster folder creation on exFAT for the PS Vita
 
-`vwmkdir.skprx` is a taiHEN kernel plugin for **PS Vita firmware 3.74** that makes Sony's exFAT driver
+`vwmkdir.skprx` is a taiHEN kernel plugin for **PS Vita firmware 3.65** that makes Sony's exFAT driver
 (SceExfatfs) create folders about **12× faster** on cards with large clusters. It writes exactly the
 same bytes to exactly the same sectors as the original driver, in 2 card commands instead of 128.
 
@@ -9,9 +9,14 @@ and for anything that creates many folders: installing VPKs, extracting archives
 FTP uploads. On a 1 TB card it cut the install of a test package with 361 folders from **101.6 s to
 41.7 s**.
 
-> **Firmware 3.74 only.** The plugin checks the driver's module NID and the code bytes at every place
+> **Firmware 3.65 only.** The plugin checks the driver's module NID and the code bytes at every place
 > it touches, and refuses to install on anything else, so on other firmware it does nothing. Read
 > [Risks](#risks) before installing.
+>
+> Until 2026-12-06 this README said 3.74. The test console runs 3.65 with HENkaku Ensō and HENkaku's
+> version spoofing set to 3.74, so it reported 3.74; its real version (SceVshBridge) is 3.65. The
+> plugin never relied on the reported version: it identifies the driver by module NID and code bytes,
+> which are those of 3.65's SceExfatfs.
 
 It is part of the [VitaWorks](https://github.com/Buyukcaglar/VitaWorks) project on PS Vita storage
 performance, together with the [VitaShell fork](https://github.com/Buyukcaglar/VitaShell) with faster
@@ -36,7 +41,7 @@ VPK installs and the [vwagent](https://github.com/Buyukcaglar/vwagent) remote te
 
 ## Results
 
-All measurements: PS Vita on firmware 3.74, SanDisk 1 TB microSD in an SD2Vita adapter, exFAT with
+All measurements: PS Vita on firmware 3.65, SanDisk 1 TB microSD in an SD2Vita adapter, exFAT with
 64 KiB clusters, IOStaging plugin with a 512 KiB buffer.
 
 <picture>
@@ -66,7 +71,7 @@ with the package while the patch was active: 2,502/2,502 and 604/604 identical.
 ## The problem
 
 Creating a folder on exFAT allocates one cluster for the new directory and must fill it with zeros.
-SceExfatfs on 3.74 does that one 512-byte cache unit at a time:
+SceExfatfs on 3.65 does that one 512-byte cache unit at a time:
 
 1. `mkdir` (text offset `+0x86D8`) zeroes a 512-byte buffer and writes unit 0 of the new cluster;
 2. then a loop (`+0x89F4`–`+0x8A1C`) calls the unit writer `sub_14700(cluster, idx, fs, buf)` for
@@ -96,14 +101,14 @@ loop, which it recognises by the return address (`+0x8A19`). The decision logic 
   64 KiB zero buffer. It then records the thread, file system and cluster in one of 8 slots.
 - **idx 2 … n-1 from the same thread, file system and cluster:** those sectors are already written, so
   the call returns success without writing. If the loop's buffer is no longer all zeros (never seen
-  on 3.74, checked anyway), the original function runs for that unit, so the card still ends up with
+  on 3.65, checked anyway), the original function runs for that unit, so the card still ends up with
   exactly the bytes the original loop writes. The slot is freed after the last unit.
 - **Anything else** (other callers, other file systems, other sector, unit or cluster sizes, a
   non-zero buffer, all 8 slots busy, an out-of-order call): the original function runs unchanged.
 - **A write error** is returned to the loop exactly as the original would, and the loop stops as it
   originally does. The slot is released, so the next mkdir is unaffected.
 - A thread runs one mkdir loop at a time, so a slot still owned by a thread that starts a new loop
-  is stale and is released (counted as `stale_slots`; not expected on 3.74).
+  is stale and is released (counted as `stale_slots`; not expected on 3.65).
 
 Other geometries (4–256 KiB clusters, 1–4 KiB units) are address/data equivalent in the host tests
 (`VWM_GEOM_WIDE`), but they have never run on a console, so the plugin is built with the strict
@@ -119,7 +124,7 @@ removes it.
 
 The plugin installs its hook only when everything matches the analysed build:
 
-1. SceExfatfs is loaded and its module NID is `0x062E807B` (firmware 3.74);
+1. SceExfatfs is loaded and its module NID is `0x062E807B` (firmware 3.65);
 2. the code bytes at the three sites it relies on match: the unit writer's prologue, the mkdir loop,
    and the sector writer's prologue;
 3. the 64 KiB zero buffer could be allocated.
@@ -132,7 +137,7 @@ first if you want the status. The same step is also returned by `vwMkdirGetStats
 | Step | Meaning |
 |---|---|
 | 1 | SceExfatfs not found (value 1: error code) |
-| 2 | Wrong module NID, not firmware 3.74 (value 1: the NID found) |
+| 2 | Wrong module NID, not firmware 3.65 (value 1: the NID found) |
 | 3 | Could not locate the module's code |
 | 4 | Code bytes differ from the analysed build: nothing installed |
 | 5 | Zero buffer allocation failed |
@@ -165,7 +170,7 @@ file system.
 
 ## Requirements
 
-- PS Vita on firmware **3.74** with HENkaku Ensō and taiHEN. Only a PS Vita with an SD2Vita has been
+- PS Vita on firmware **3.65** with HENkaku Ensō and taiHEN. Only a PS Vita with an SD2Vita has been
   tested; PS TV and other firmware are untested.
 - exFAT storage with **64 KiB clusters** (the exFAT default for large cards). Other cluster sizes are
   left to the stock driver: the plugin installs, but those mkdirs run unchanged
@@ -226,7 +231,7 @@ The analysis and tools are in the [VitaWorks](https://github.com/Buyukcaglar/Vit
    and a 4 KiB file that read back intact, and was removed cleanly.
 4. **Real workloads.** VitaShell VPK installs with 361 and 13 folders, every installed file compared
    byte-for-byte with the package.
-5. **Host equivalence tests** (`tests/run.sh`, since 1.1). A mock of the 3.74 fs structure, sector
+5. **Host equivalence tests** (`tests/run.sh`, since 1.1). A mock of the 3.65 fs structure, sector
    writer and `write_unit` (as disassembled) runs the mkdir loop with and without the hook and
    compares the final image byte for byte and the loop result: 13 geometries under both policies,
    non-zero buffers at idx 1 and later, non-matching thread/fs/cluster/idx calls, stale slots, slot
@@ -242,7 +247,7 @@ This plugin changes how the console's file system driver writes to your memory c
 verified as described above on one console and one card, but:
 
 - a bug in a kernel plugin that writes to storage can corrupt the file system;
-- it has only been tested on firmware 3.74 with exFAT, 512-byte sectors and 64 KiB clusters, on one
+- it has only been tested on firmware 3.65 with exFAT, 512-byte sectors and 64 KiB clusters, on one
   SanDisk 1 TB card (it refuses other firmware, and falls back to the original code for every other
   geometry);
 - **back up anything you cannot lose before installing it.**
@@ -251,9 +256,9 @@ The software is provided without warranty (see the license).
 
 ## Porting to other firmware
 
-The common HENkaku firmware versions (3.60, 3.65) have different SceExfatfs builds. Porting needs
+Other firmware versions (3.60, 3.74 and later) have their own SceExfatfs builds. Porting needs
 the module NID, the offsets of the three functions and their code signatures for that build; the
-VitaWorks repository has the dump and disassembly tools used for 3.74. Contributions are welcome,
+VitaWorks repository has the dump and disassembly tools used for 3.65. Contributions are welcome,
 but each port must go through the same observe-first verification before the hook acts.
 
 ## License

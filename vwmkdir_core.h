@@ -6,7 +6,7 @@
  * whose return address is the mkdir zero-fill loop. The core either answers the call itself
  * (VWM_HANDLED, result in *ret) or tells the caller to run the original function (VWM_PASS).
  *
- * Original behaviour being replaced (SceExfatfs 3.74, text +0x14700, verified by disassembly):
+ * Original behaviour being replaced (SceExfatfs 3.65, text +0x14700, verified by disassembly):
  *   write_unit computes lba = u32(fs+0xC) + u16(fs+0x10) + (cluster-2)*u32(fs+0xC0)
  *                             + idx*(u32(fs+0x420) >> u32(fs+0xB8))           (exFAT, cluster >= 2)
  *   and returns write_sectors(fs, idx, lba, u32(fs+0x420), buf). r1 is not read by write_sectors.
@@ -18,7 +18,7 @@
 #include <stdint.h>
 #include "include/vwmkdir_stats.h"
 
-/* SceExfatfs 3.74 fs-structure fields used by write_unit and by the loop */
+/* SceExfatfs 3.65 fs-structure fields used by write_unit and by the loop */
 #define VWM_FS_DATA_START  0x0C   /* u32 */
 #define VWM_FS_HDR         0x10   /* u16 */
 #define VWM_FS_TYPE        0xB4   /* u32, 2 = exFAT */
@@ -31,7 +31,7 @@
 #define VWM_MAX_SLOTS      8
 
 /* Geometry policies. STRICT is what the device evidence covers and what the plugin is built with:
- * exFAT, 512-byte sectors, 512-byte units, 64 KiB clusters (SanDisk 1 TB, fw 3.74). WIDE is the
+ * exFAT, 512-byte sectors, 512-byte units, 64 KiB clusters (SanDisk 1 TB, fw 3.65). WIDE is the
  * rule of vwmkdir <= 1.0 (any whole-sector unit, >= 3 units per cluster); it is kept only so the
  * host tests can show it is address/data equivalent. It has no device evidence. */
 #define VWM_GEOM_STRICT    0

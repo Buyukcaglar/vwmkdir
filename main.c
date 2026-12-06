@@ -1,5 +1,5 @@
 /*
- * vwmkdir.skprx: faster exFAT mkdir for SceExfatfs on firmware 3.74 (VitaWorks).
+ * vwmkdir.skprx: faster exFAT mkdir for SceExfatfs on firmware 3.65 (VitaWorks).
  *
  * Problem (device/results/dump analysis, verified on device 1280/1280 with vwtrace):
  *   SceExfatfs's mkdir (text +0x86D8) clears a new folder cluster one cache unit (512 B) at a
