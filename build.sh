@@ -1,12 +1,18 @@
 #!/bin/bash
 # build.sh: fresh build of vwmkdir.skprx with VitaSDK (Linux or WSL). Output: build/vwmkdir.skprx,
 # build/stubs/ (stub libraries for vwMkdirGetStats) and build/build-manifest.json.
-# Always starts from an empty build directory, so a failed build never leaves an old module behind.
+# BUILD_DIR selects the parent for isolated work. OUTPUT_DIR selects the published files.
 set -euo pipefail
 export VITASDK=${VITASDK:-$HOME/vitasdk}; export PATH=$VITASDK/bin:$PATH
 HERE=$(cd "$(dirname "$0")" && pwd)
-B=${BUILD_DIR:-$HERE/build}
-rm -rf "$B"; mkdir -p "$B"; cd "$B"
+parent=${BUILD_DIR:-$HERE/build}
+OUT=${OUTPUT_DIR:-$HERE/build}
+mkdir -p -- "$parent" "$OUT"
+parent=$(cd -- "$parent" && pwd -P)
+OUT=$(cd -- "$OUT" && pwd -P)
+B=$(mktemp -d -- "$parent/.vwmkdir.XXXXXXXX")
+printf 'work directory: %s\n' "$B" >&2
+cd "$B"
 cmake "$HERE" > cmake.log
 make > make.log 2>&1 || { cat make.log; exit 1; }
 test -s vwmkdir.skprx
@@ -33,4 +39,8 @@ dirty=$(git -c core.autocrlf=input -C "$HERE" status --porcelain --untracked-fil
   echo; echo "  }"
   echo "}"
 } > build-manifest.json
+mkdir -p "$OUT/stubs"
+cp vwmkdir.skprx vwmkdir.velf "$OUT/"
+cp stubs/*.a "$OUT/stubs/"
+cp build-manifest.json "$OUT/"
 cat build-manifest.json
