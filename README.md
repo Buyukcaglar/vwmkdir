@@ -144,7 +144,10 @@ first if you want the status. The same step is also returned by `vwMkdirGetStats
 | 6 | taiHEN refused the hook: nothing installed |
 | 7 | **Hook installed** (value 1: hook id, value 2: code base address) |
 
-In every case except 7 the driver runs completely unchanged.
+In every case except 7 the driver runs completely unchanged. The module then stays loaded but inert
+(it never reports a failed start), so `vwMkdirGetStats()` can still report the step. A failed start
+unloads a module after its libraries were registered, and loading a second copy over vwmkdir 1.0
+that way reset the console every time it was tried.
 
 ## Counters and build identity
 

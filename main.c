@@ -133,32 +133,35 @@ static void write_status(SceUInt32 step, SceUInt32 a, SceUInt32 b) {
 }
 
 int _start(SceSize args, void *argp) __attribute__((weak, alias("module_start")));
+/* Every failure stays resident and inert (nothing hooked, the status says why) instead of failing the
+ * start: a start failure unloads the module after its libraries were registered, and loading a second
+ * copy over vwmkdir 1.0 that way reset the console 3 of 3 times (2026-12-11). */
 int module_start(SceSize args, void *argp) {
   tai_module_info_t ti = {0};
   ti.size = sizeof(ti);
   int r = taiGetModuleInfoForKernel(KERNEL_PID, "SceExfatfs", &ti);
-  if (r < 0) { write_status(1, r, 0); return SCE_KERNEL_START_FAILED; }
+  if (r < 0) { write_status(1, r, 0); return SCE_KERNEL_START_SUCCESS; }
   exfat_nid = ti.module_nid;
-  if (ti.module_nid != EXFAT_NID_374) { write_status(2, ti.module_nid, 0); return SCE_KERNEL_START_FAILED; }
-  if (module_get_offset(KERNEL_PID, ti.modid, 0, 0, &text) < 0) { write_status(3, 0, 0); return SCE_KERNEL_START_FAILED; }
+  if (ti.module_nid != EXFAT_NID_374) { write_status(2, ti.module_nid, 0); return SCE_KERNEL_START_SUCCESS; }
+  if (module_get_offset(KERNEL_PID, ti.modid, 0, 0, &text) < 0) { write_status(3, 0, 0); return SCE_KERNEL_START_SUCCESS; }
   if (memcmp((void *)(text + OFF_WRITE_UNIT), SIG_WRITE_UNIT, sizeof(SIG_WRITE_UNIT)) ||
       memcmp((void *)(text + OFF_MKDIR_LOOP), SIG_MKDIR_LOOP, sizeof(SIG_MKDIR_LOOP)) ||
       memcmp((void *)(text + OFF_WRITE_SECT), SIG_WRITE_SECT, sizeof(SIG_WRITE_SECT))) {
     write_status(4, text, 0);
-    return SCE_KERNEL_START_FAILED;
+    return SCE_KERNEL_START_SUCCESS;
   }
 
   void *zero_buf = NULL;
   SceUID blk = ksceKernelAllocMemBlock("vwmkdir_zero", SCE_KERNEL_MEMBLOCK_TYPE_KERNEL_RW, ZERO_BUF_SIZE, NULL);
-  if (blk < 0 || ksceKernelGetMemBlockBase(blk, &zero_buf) < 0) { write_status(5, blk, 0); return SCE_KERNEL_START_FAILED; }
+  if (blk < 0 || ksceKernelGetMemBlockBase(blk, &zero_buf) < 0) { write_status(5, blk, 0); return SCE_KERNEL_START_SUCCESS; }
   memset(zero_buf, 0, ZERO_BUF_SIZE);
   // Thumb entry of sub_1315C
   vwm_init(&core, (vwm_write_sectors_t)(text + OFF_WRITE_SECT + 1), zero_buf, ZERO_BUF_SIZE, VWMKDIR_POLICY);
 
   hook_unit = taiHookFunctionOffsetForKernel(KERNEL_PID, &ref_unit, ti.modid, 0, OFF_WRITE_UNIT, 1, hk_write_unit);
   write_status(hook_unit < 0 ? 6 : 7, hook_unit, text);
-  // On hook failure stay resident anyway: nothing is hooked, the zero buffer is harmless, and the
-  // stats export still reports step 6.
+  // On hook failure, too, stay resident: nothing is hooked, the zero buffer is harmless, and the stats
+  // export still reports step 6.
   return SCE_KERNEL_START_SUCCESS;
 }
 
