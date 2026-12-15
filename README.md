@@ -214,7 +214,11 @@ Requires [VitaSDK](https://vitasdk.org/) (Linux or WSL), with its taiHEN stubs.
 ```sh
 ./build.sh            # fresh build -> build/vwmkdir.skprx, build/stubs/, build/build-manifest.json
 tests/run.sh          # host equivalence tests: plain, ASan+UBSan, TSan
+python3 publish_build.py verify build     # the files in build/ are one complete build
 ```
+
+Every successful build is kept in `build/bundles/<id>/`; `build/` holds a copy of the newest one, with the
+manifest written last. After a failed build it has no manifest, so an older module cannot pass for the new one.
 
 or by hand: `mkdir build && cd build && cmake .. && make`.
 
